@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: prompt-vault
+  
+  datasource:
+    url: jdbc:sqlite:${PROMPT_VAULT_DB_PATH:./data/prompt-vault.db}
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 1
+      connection-timeout: 30000
+  
+  jpa:
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: ${PROMPT_VAULT_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
+  
+  thymeleaf:
+    cache: ${PROMPT_VAULT_TEMPLATE_CACHE:true}
+    prefix: classpath:/templates/
+    suffix: .html
+    mode: HTML
+
+server:
+  port: ${PROMPT_VAULT_PORT:8080}
+  compression:
+    enabled: true
+    mime-types: text/html,text/plain,text/css,application/javascript,application/json
+
+prompt-vault:
+  version: 1.0.0
+  api:
+    base-path: /api/v1
+    rate-limit:
+      enabled: ${PROMPT_VAULT_RATE_LIMIT_ENABLED:true}
+      requests-per-minute: ${PROMPT_VAULT_RATE_LIMIT_RPM:60}
+  search:
+    fuzzy-threshold: 0.6
+    max-results: 50
+  versioning:
+    max-versions-per-prompt: ${PROMPT_VAULT_MAX_VERSIONS:100}
+    auto-cleanup: false
+
+logging:
+  level:
+    root: INFO
+    com.promptvault: ${PROMPT_VAULT_LOG_LEVEL:INFO}
+    org.hibernate.SQL: ${PROMPT_VAULT_SQL_LOG_LEVEL:WARN}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"

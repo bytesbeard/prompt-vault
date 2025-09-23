@@ -1,0 +1,39 @@
+spring:
+  datasource:
+    url: jdbc:sqlite:/data/prompt-vault.db
+    hikari:
+      maximum-pool-size: 1
+      minimum-idle: 1
+      idle-timeout: 300000
+  
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  
+  thymeleaf:
+    cache: true
+
+server:
+  compression:
+    enabled: true
+    min-response-size: 1024
+
+logging:
+  level:
+    root: WARN
+    com.promptvault: INFO
+  file:
+    name: /data/logs/prompt-vault.log
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+
+prompt-vault:
+  api:
+    rate-limit:
+      enabled: true
+      requests-per-minute: 120
+  versioning:
+    auto-cleanup: true
