@@ -3,10 +3,13 @@ package com.promptvault.service;
 import com.promptvault.entity.Tag;
 import com.promptvault.exception.DuplicateResourceException;
 import com.promptvault.exception.ResourceNotFoundException;
+import com.promptvault.repository.PromptRepository;
 import com.promptvault.repository.TagRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,95 +18,97 @@ import java.util.Optional;
 public class TagService {
 
     private final TagRepository tagRepository;
+    private final PromptRepository promptRepository;
 
-    public TagService(TagRepository tagRepository) {
+    @Autowired
+    public TagService(TagRepository tagRepository, PromptRepository promptRepository) {
         this.tagRepository = tagRepository;
+        this.promptRepository = promptRepository;
     }
 
     public List<Tag> findAll() {
         return tagRepository.findAllByOrderByNameAsc();
     }
 
-    public Tag findById(Long id) {
+    public Optional<Tag> findById(Long id) {
+        return tagRepository.findById(id);
+    }
+
+    public Tag getById(Long id) {
         return tagRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Tag", "id", id));
     }
 
     public Optional<Tag> findByName(String name) {
-        return tagRepository.findByNameIgnoreCase(name);
+        return tagRepository.findByName(name.toLowerCase());
+    }
+
+    public List<Tag> search(String query) {
+        if (query == null || query.trim().isEmpty()) {
+            return findAll();
+        }
+        return tagRepository.searchByName(query.trim().toLowerCase());
+    }
+
+    public List<Tag> findByCategory(String category) {
+        return tagRepository.findByCategoryOrderByNameAsc(category);
     }
 
     public Tag create(Tag tag) {
-        // Check for duplicate name
-        if (tagRepository.findByNameIgnoreCase(tag.getName()).isPresent()) {
-            throw new DuplicateResourceException("Tag", "name", tag.getName());
+        String normalizedName = tag.getName().trim().toLowerCase();
+
+        if (tagRepository.findByName(normalizedName).isPresent()) {
+            throw new DuplicateResourceException("Tag", "name", normalizedName);
         }
-        
-        // Validate parent if set
-        if (tag.getParent() != null && tag.getParent().getId() != null) {
-            Tag parent = findById(tag.getParent().getId());
-            tag.setParent(parent);
-        }
-        
+
+        tag.setName(normalizedName);
+        tag.setCreatedAt(LocalDateTime.now());
+
         return tagRepository.save(tag);
     }
 
-    public Tag update(Long id, Tag tagDetails) {
-        Tag tag = findById(id);
-        
+    public Tag update(Long id, Tag updated) {
+        Tag existing = getById(id);
+
+        String normalizedName = updated.getName().trim().toLowerCase();
+
         // Check for duplicate name (excluding current tag)
-        tagRepository.findByNameIgnoreCase(tagDetails.getName())
-                .filter(existing -> !existing.getId().equals(id))
-                .ifPresent(existing -> {
-                    throw new DuplicateResourceException("Tag", "name", tagDetails.getName());
+        tagRepository.findByName(normalizedName)
+                .filter(t -> !t.getId().equals(id))
+                .ifPresent(t -> {
+                    throw new DuplicateResourceException("Tag", "name", normalizedName);
                 });
-        
-        tag.setName(tagDetails.getName());
-        tag.setColor(tagDetails.getColor());
-        tag.setDescription(tagDetails.getDescription());
-        
-        // Update parent if changed
-        if (tagDetails.getParent() != null && tagDetails.getParent().getId() != null) {
-            // Prevent circular reference
-            if (tagDetails.getParent().getId().equals(id)) {
-                throw new IllegalArgumentException("Tag cannot be its own parent");
-            }
-            Tag parent = findById(tagDetails.getParent().getId());
-            tag.setParent(parent);
-        } else {
-            tag.setParent(null);
-        }
-        
-        return tagRepository.save(tag);
+
+        existing.setName(normalizedName);
+        existing.setDescription(updated.getDescription());
+        existing.setCategory(updated.getCategory());
+        existing.setColor(updated.getColor());
+
+        return tagRepository.save(existing);
     }
 
     public void delete(Long id) {
-        Tag tag = findById(id);
+        Tag tag = getById(id);
         
-        // Check if tag has children
-        List<Tag> children = tagRepository.findByParentId(id);
-        if (!children.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Cannot delete tag with child tags. Delete or reassign children first.");
-        }
+        // Remove tag from all prompts that use it
+        promptRepository.findByTagName(tag.getName()).forEach(prompt -> {
+            prompt.getTags().removeIf(t -> t.getId().equals(id));
+            promptRepository.save(prompt);
+        });
         
         tagRepository.delete(tag);
     }
 
-    public List<Tag> findRootTags() {
-        return tagRepository.findByParentIsNullOrderByNameAsc();
+    public List<Tag> getPopularTags(int limit) {
+        return tagRepository.findMostUsedTags(limit);
     }
 
-    public List<Tag> findByParentId(Long parentId) {
-        return tagRepository.findByParentId(parentId);
+    public List<String> getAllCategories() {
+        return tagRepository.findDistinctCategories();
     }
 
-    public Tag findOrCreate(String name) {
-        return tagRepository.findByNameIgnoreCase(name)
-                .orElseGet(() -> {
-                    Tag newTag = new Tag();
-                    newTag.setName(name);
-                    return tagRepository.save(newTag);
-                });
+    public long getPromptCount(Long tagId) {
+        Tag tag = getById(tagId);
+        return promptRepository.countByTagsContaining(tag);
     }
 }
